@@ -182,6 +182,19 @@ const colorFor = (percent: number) => (percent >= 80 ? COLORS.red : percent >= 5
 // Past this many tokens, the context ring is drawn yellow.
 const CONTEXT_WARN_TOKENS = 200_000
 
+// The space between sections, in cells.
+const SECTION_GAP = 6
+// The cells one row of sections needs: per section a 2-cell ring, the label,
+// the value (" cold " is 6) and the detail, one cell between parts; then the
+// gaps, and 2 cells to spare for the band's own padding.
+const rowCells = (sections: { label: string; value: string; detail: string; isCold?: boolean }[]) =>
+  sections.reduce(
+    (sum, s) => sum + 2 + 1 + s.label.length + 1 + (s.isCold ? 6 : s.value.length) + (s.detail ? 1 + s.detail.length : 0),
+    0,
+  ) +
+  SECTION_GAP * (sections.length - 1) +
+  2
+
 // The cache ring is full at one hour left. It turns yellow at 7 minutes and red
 // at 2; the countdown shows minutes, then seconds for the last minute.
 const MINUTE = 60_000
@@ -366,9 +379,7 @@ export const register: Register = on => {
       )
 
     // `xs` is the smallest step: one cell in a terminal, a couple of pixels in the apps.
-    return (
-      <Box gap={6}>
-        {sections.map(section => (
+    const draw = (section: (typeof sections)[number]) => (
           <Box key={section.key} gap="xs" alignItems="center">
             {ring(section)}
             <Text bold>{section.label}</Text>
@@ -390,7 +401,29 @@ export const register: Register = on => {
             )}
             {section.detail ? <Text dimColor>{section.detail}</Text> : null}
           </Box>
-        ))}
+    )
+
+    // Too narrow for one row: a 2 × 2 grid, drawn as two columns side by side
+    // so the sections line up. 5h and Context on the left, Week and Cache on the right.
+    // The band's own width; the surface's width where the band has not been measured.
+    const room = e.props.bodyColumns || e.viewport?.columns
+    if (room && room < rowCells(sections)) {
+      return (
+        <Box gap={SECTION_GAP}>
+          {[0, 1].map(col => (
+            <Box key={col} flexDirection="column">
+              {sections.filter((_, i) => i % 2 === col).map(draw)}
+            </Box>
+          ))}
+        </Box>
+      )
+    }
+
+    // One row. A surface that does not report its width wraps the row
+    // instead of clipping it.
+    return (
+      <Box gap={SECTION_GAP} flexWrap="wrap">
+        {sections.map(draw)}
       </Box>
     )
   })
