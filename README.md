@@ -13,7 +13,7 @@ A Claude Code mod that shows your plan usage, context window and prompt-cache co
 - **5h** – the 5-hour rate-limit window, with the time it resets.
 - **Week** – the weekly rate-limit window.
 - **Context** – tokens in this session's context window, then the percentage of the window used. The ring is blue and turns yellow once the context passes 200k tokens.
-- **Cache** – time left before the prompt cache goes cold, counted from the main thread's last request that read or wrote it. The ring is full at one hour left and drains as the time runs out. It is blue, turns yellow at 7 minutes left and red at 2. The countdown is in minutes, then seconds for the last minute, then `cold`. The section appears after the first request of the session.
+- **Cache** – time left before the prompt cache goes cold, counted from the main thread's last request that read or wrote it. The ring is full at one hour left and drains as the time runs out. It is blue, turns yellow at 7 minutes left and red at 2. The countdown is in minutes, then seconds for the last minute, then `cold`. The section appears after the first request of the session. A resumed session shows its own countdown (or `cold`) straight away.
 
 Each ring fills clockwise from the top. The 5h and Week rings are green below 50%, yellow from 50% and red from 80%. Any usage above 0% shows at least a sliver of the ring.
 
@@ -25,7 +25,7 @@ How the ring is drawn depends on where Claude Code runs:
 - **Terminals with the kitty graphics protocol** (kitty, Ghostty): an inline image of the same ring.
 - **Other terminals:** a pie glyph in quarter steps (○ ◔ ◑ ◕ ●).
 
-The rate-limit figures come from Claude Code itself and refresh after each response, so they appear only on a Claude subscription and only once the session has had its first reply.
+The rate-limit figures come from Claude Code itself and refresh after each response, so they appear only on a Claude subscription. The mod saves the last figures between sessions: until a new or resumed session has its first reply, the band shows the last figures from any session. A window whose reset time has passed shows 0%.
 
 ## Install
 

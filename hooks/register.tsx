@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { CacheStamp } from '../types'
+import type { CacheStamp, UsageWindow } from '../types'
 
 const windows = atom({ plugin: 'usage-tracker', key: 'windows' } as const, [])
 const context = atom({ plugin: 'usage-tracker', key: 'context' } as const, null)
@@ -212,6 +212,42 @@ const cacheView = (stamp: CacheStamp, nowMs: number) => {
   return { value, color, percent }
 }
 
+// Kept in `$.store` between sessions. The rate limits are the account's, so the
+// last reading from any session stands in until this session's first reply.
+// The cache stamps are per session (by transcript id), so a resumed session
+// shows its own cache; only the newest CACHE_KEEP sessions are kept.
+const STORE_WINDOWS = 'windows'
+const STORE_CACHE = 'cache'
+const CACHE_KEEP = 200
+
+const isWindowList = (value: unknown): value is UsageWindow[] =>
+  Array.isArray(value) && value.every(w => typeof w?.kind === 'string' && typeof w?.percentUsed === 'number')
+const isStamp = (value: unknown): value is CacheStamp =>
+  typeof (value as CacheStamp)?.at === 'number' && typeof (value as CacheStamp)?.ttlMs === 'number'
+
+const loadWindows = async ($: EngineInterface) => {
+  const saved = await $.store.get(STORE_WINDOWS).catch(() => undefined)
+  return isWindowList(saved) ? saved : []
+}
+
+const saveWindows = async ($: EngineInterface, list: UsageWindow[]) => {
+  if (list.length > 0) await $.store.set(STORE_WINDOWS, list).catch(() => {})
+}
+
+const loadStamps = async ($: EngineInterface): Promise<Record<string, CacheStamp>> => {
+  const saved = await $.store.get(STORE_CACHE).catch(() => undefined)
+  return saved && typeof saved === 'object' ? (saved as Record<string, CacheStamp>) : {}
+}
+
+const saveStamp = async ($: EngineInterface, sessionId: string, fresh: CacheStamp) => {
+  const all = { ...(await loadStamps($)), [sessionId]: fresh }
+  const newest = Object.entries(all)
+    .filter(([, s]) => isStamp(s))
+    .sort(([, a], [, b]) => b.at - a.at)
+    .slice(0, CACHE_KEEP)
+  await $.store.set(STORE_CACHE, Object.fromEntries(newest)).catch(() => {})
+}
+
 const refreshOffset = async ($: EngineInterface) => {
   const { exitCode, stdout } = await $.process.run(['date', '+%z'])
   const match = /^([+-])(\d\d)(\d\d)/.exec(stdout.trim())
@@ -245,10 +281,20 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     const usage = await $.session.usage()
-    await update($, windows, () => usage.rateLimits)
+    // No reply yet in this process (a new or resumed session): the last saved reading.
+    const limits = usage.rateLimits.length > 0 ? usage.rateLimits : await loadWindows($)
+    await saveWindows($, usage.rateLimits)
+    await update($, windows, () => limits)
     await update($, context, () => usage.context)
     await refreshOffset($)
     stamp = await read($, cache)
+    if (!stamp) {
+      const saved = (await loadStamps($))[await $.session.id()]
+      if (isStamp(saved)) {
+        stamp = saved
+        await update($, cache, () => saved)
+      }
+    }
 
     $.clock.every(1000, async () => {
       if (!stamp) return
@@ -280,13 +326,16 @@ export const register: Register = on => {
       const fresh: CacheStamp = { at, ttlMs }
       stamp = fresh
       await update($, cache, () => fresh)
+      await saveStamp($, await $.session.id(), fresh)
     }
     return result
   })
 
   on('session.measure', async ($, e, next) => {
-    if (e.changed.includes('rateLimits')) {
+    // An empty reading keeps the saved one on screen.
+    if (e.changed.includes('rateLimits') && e.rateLimits.length > 0) {
       await update($, windows, () => e.rateLimits)
+      await saveWindows($, e.rateLimits)
     }
     if (e.changed.includes('context')) {
       await update($, context, () => e.context)
@@ -312,14 +361,18 @@ export const register: Register = on => {
 
     for (const w of await read($, windows)) {
       if (w.kind in LABELS) {
+        // A saved reading whose window has since reset: the new window starts
+        // at 0% and its reset time is not known until the next reply.
+        const isReset = w.resetsAt !== undefined && Date.parse(w.resetsAt) <= nowMs
+        const used = isReset ? 0 : w.percentUsed
         // The weekly reset is days away; only the 5h one is worth a glance.
-        const detail = w.kind === 'five_hour' ? resetTime(w.resetsAt, nowMs, offset) : ''
-        const color = colorFor(w.percentUsed)
+        const detail = w.kind === 'five_hour' && !isReset ? resetTime(w.resetsAt, nowMs, offset) : ''
+        const color = colorFor(used)
         sections.push({
           key: w.kind,
           label: LABELS[w.kind],
-          percent: w.percentUsed,
-          value: `${Math.round(w.percentUsed)}%`,
+          percent: used,
+          value: `${Math.round(used)}%`,
           detail,
           color,
         })
