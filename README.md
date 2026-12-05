@@ -17,6 +17,8 @@ A Claude Code mod that shows your plan usage, context window and prompt-cache co
 
 Each ring fills clockwise from the top. The 5h and Week rings are green below 50%, yellow from 50% and red from 80%. Any usage above 0% shows at least a sliver of the ring.
 
+When the band is too narrow for one row (about 82 columns with all four sections), the sections move into two rows, a 2 × 2 grid: 5h and Week on top, Context and Cache below. The band changes between the two layouts when the window is resized.
+
 How the ring is drawn depends on where Claude Code runs:
 
 - **Claude desktop and mobile apps:** an SVG ring.

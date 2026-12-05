@@ -39,6 +39,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const narrow = await $.ui.mount({ ...band(50), surface })
     expect((await narrow.find({ type: 'Text', text: /^Context$/ }))?.text).toBe('Context')
     expect(await columns(narrow)).toBe(2)
+    // The window grows: the same band goes back to one row.
+    await narrow.redraw(band(120).props)
+    expect(await columns(narrow)).toBe(0)
     await narrow.unmount()
 
     // Band not measured: the surface's width decides.
